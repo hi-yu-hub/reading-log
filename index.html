@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#176454">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>My読書ログ</title>
+<style>
+  :root{--g:#176454;--bg:#f4f6f5;--line:#e1e5e3;--mute:#5b6763}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;background:var(--bg);color:#1d2523}
+  main{max-width:640px;margin:auto;padding:14px 14px 60px}
+  h1{font-size:1.4rem;color:var(--g);margin:6px 0 10px}
+  h2{font-size:1.1rem;margin:0 0 8px}
+  section{background:#fff;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
+  .stat{background:#fff;border-radius:12px;padding:10px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .stat b{display:block;font-size:1.5rem;color:var(--g)}
+  .stat span{font-size:.75rem;color:var(--mute)}
+  .banner{background:#fff4d6;border:1px solid #e8c766;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:.9rem}
+  .banner button{margin-top:6px;padding:8px;background:#b8860b}
+  .card{border-top:1px solid var(--line);padding:10px 0}
+  .card:first-of-type{border-top:0}
+  .title{font-weight:700}
+  .meta{font-size:.85rem;color:var(--mute);margin:2px 0}
+  .stars{color:#e0a100;letter-spacing:1px}
+  .comment{margin:4px 0;font-size:.95rem}
+  .empty{color:var(--mute);font-size:.9rem;margin:4px 0}
+  .tag{display:inline-block;font-size:.72rem;background:#e6f2ee;color:var(--g);border-radius:99px;padding:1px 8px;margin-right:4px}
+  label{display:block;font-size:.85rem;margin:12px 0 4px;color:var(--mute)}
+  input,select,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #b9c2be;border-radius:10px;background:#fff;color:inherit}
+  button{background:var(--g);border:0;color:#fff;font-weight:600;cursor:pointer;margin-top:8px}
+  button.sub{background:#e8ecea;color:#1d2523}
+  button.danger{background:#fbe9e9;color:#a02020}
+  .actions{display:flex;gap:8px}
+  .actions button{margin-top:6px;padding:8px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .seg label{margin:0;border:1px solid #b9c2be;border-radius:10px;padding:9px 4px;text-align:center;color:inherit;font-size:.9rem;cursor:pointer}
+  .seg input{display:none}
+  .seg input:checked+span{font-weight:700;color:var(--g)}
+  .seg label:has(input:checked){border-color:var(--g);background:#e6f2ee}
+  .panel{background:#f1f7f4;border-radius:12px;padding:10px;margin-top:8px}
+  .starpick{display:flex;gap:4px}
+  .starpick button{background:#fff;border:1px solid #d6dcd9;color:#c9cfcc;font-size:1.5rem;padding:4px 0;margin:0}
+  .starpick button.on{color:#e0a100;border-color:#e0a100}
+  .hidden{display:none}
+  small{color:var(--mute);display:block;margin-top:6px}
+  .status{font-size:.88rem;margin:8px 0 2px}
+</style>
+</head>
+<body>
+<main>
+  <h1>📚 My読書ログ</h1>
+  <div id="banner" class="banner hidden" role="status"></div>
+  <div class="stats" id="stats"></div>
+
+  <section>
+    <h2>📖 読書中 <small style="display:inline" id="readingCount"></small></h2>
+    <div id="readingList"></div>
+  </section>
+
+  <section>
+    <h2>✅ 読了 <small style="display:inline" id="doneCount"></small></h2>
+    <select id="filter" aria-label="分類で絞り込み">
+      <option value="">すべての分類</option>
+      <option>学び</option><option>小説</option><option>雑誌</option>
+    </select>
+    <div id="doneList"></div>
+  </section>
+
+  <section>
+    <h2>📕 これから読む <small style="display:inline" id="todoCount"></small></h2>
+    <div id="todoList"></div>
+  </section>
+
+  <section id="formSection">
+    <h2 id="formTitle">＋ 本を登録</h2>
+    <form id="form" autocomplete="off">
+      <input type="hidden" id="id">
+      <label for="isbn">ISBN（10桁または13桁）</label>
+      <input id="isbn" inputmode="numeric" placeholder="978…">
+      <button type="button" id="lookup" class="sub">ISBNから書名・著者を取得</button>
+      <small id="notice">取得できない場合は手入力してください（通信が必要です）。</small>
+
+      <label for="title">書名 *</label>
+      <input id="title" required>
+      <label for="author">著者</label>
+      <input id="author">
+
+      <label for="category">分類</label>
+      <select id="category"><option>学び</option><option>小説</option><option>雑誌</option></select>
+
+      <label>状態</label>
+      <div class="seg" id="statusSeg">
+        <label><input type="radio" name="status" value="未読"><span>これから読む</span></label>
+        <label><input type="radio" name="status" value="読書中" checked><span>読書中</span></label>
+        <label><input type="radio" name="status" value="読了"><span>読了済み</span></label>
+      </div>
+
+      <div id="startWrap" class="row" style="margin-top:0">
+        <div><label for="start">読み始め</label><input id="start" type="date"></div>
+        <div id="endWrap"><label for="end">読み終わり</label><input id="end" type="date"></div>
+      </div>
+
+      <div id="doneWrap" class="hidden">
+        <label>評価</label>
+        <div class="starpick" id="formStars"></div>
+        <label for="comment">読後感想（一言）</label>
+        <input id="comment" maxlength="100">
+      </div>
+
+      <button type="submit" id="submitBtn">登録する</button>
+      <button type="button" id="cancelEdit" class="sub hidden">編集をやめる</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>💾 バックアップと復元</h2>
+    <button type="button" id="csv">CSVを出力（バックアップ）</button>
+    <button type="button" id="importBtn" class="sub">CSVを読み込む（復元）</button>
+    <input type="file" id="csvFile" class="hidden" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel,text/plain">
+    <div class="status" id="lastBackup"></div>
+    <div class="status" id="persistStatus"></div>
+    <button type="button" id="installBtn" class="sub hidden">ホーム画面に追加</button>
+    <small>記録はこの端末のブラウザー内に保存されます。ブラウザーのデータ削除で消えるため、出力したCSVをOneDriveなどにも保管してください。CSVを読み込むと、同じ記録は重複せず、足りない記録だけ追加されます。</small>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var KEY='my-reading-log-v1';
+  var BKEY='my-reading-log-last-backup';
+  var BACKUP_DAYS=30;
+  var CATS=['学び','小説','雑誌'];
+  var STATUSES=['未読','読書中','読了'];
+  var books=[];
+  try{var raw=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(raw))books=raw;}catch(e){}
+  var $=function(id){return document.getElementById(id);};
+  var today=function(){var d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10);};
+  var formRating=0;
+
+  function h(tag,props,kids){
+    var e=document.createElement(tag);
+    Object.keys(props||{}).forEach(function(k){
+      if(k==='class')e.className=props[k];
+      else if(k==='text')e.textContent=props[k];
+      else if(k.indexOf('on')===0)e.addEventListener(k.slice(2),props[k]);
+      else e.setAttribute(k,props[k]);
+    });
+    (kids||[]).forEach(function(c){if(c)e.append(c);});
+    return e;
+  }
+  function persist(){
+    try{localStorage.setItem(KEY,JSON.stringify(books));}
+    catch(e){alert('保存できませんでした。ブラウザーの保存が無効の可能性があります。');}
+    render();
+  }
+  function find(id){return books.filter(function(b){return b.id===id;})[0];}
+  function stars(n){n=+n||0;return n>0?'★'.repeat(n)+'☆'.repeat(5-n):'';}
+  function daysBetween(a,b){return Math.floor((new Date(b)-new Date(a))/86400000);}
+  function daysFrom(s){if(!s)return '';var d=daysBetween(s,today());return d>=0?(d+1)+'日目':'';}
+  function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+
+  function starPicker(container,initial,onChange){
+    var cur=initial||0,btns=[];
+    function paint(){btns.forEach(function(b,i){b.className=i<cur?'on':'';b.textContent=i<cur?'★':'☆';});}
+    for(var i=1;i<=5;i++){(function(n){
+      var b=h('button',{type:'button','aria-label':'星'+n,onclick:function(){cur=(cur===n)?0:n;paint();onChange(cur);}});
+      btns.push(b);container.append(b);
+    })(i);}
+    paint();
+    return {set:function(v){cur=v;paint();}};
+  }
+  function actionBtn(label,cls,fn){return h('button',{type:'button','class':cls,text:label,onclick:fn});}
+
+  function cardBase(b){
+    return [h('div',{'class':'title',text:b.title}),
+      h('div',{'class':'meta'},[h('span',{'class':'tag',text:b.category}),document.createTextNode(b.author||'')])];
+  }
+  function removeBook(b){if(confirm('「'+b.title+'」を削除しますか？')){books=books.filter(function(x){return x.id!==b.id;});persist();}}
+
+  function readingCard(b){
+    var card=h('div',{'class':'card'},cardBase(b));
+    card.append(h('div',{'class':'meta',text:'開始 '+(b.start||'-')+(b.start?'（'+daysFrom(b.start)+'）':'')}));
+    var holder=h('div');
+    card.append(h('div',{'class':'actions'},[
+      actionBtn('読了にする','',function(){openFinish(b,holder);}),
+      actionBtn('編集','sub',function(){startEdit(b);}),
+      actionBtn('削除','danger',function(){removeBook(b);})
+    ]),holder);
+    return card;
+  }
+  function openFinish(b,holder){
+    if(holder.firstChild){holder.replaceChildren();return;}
+    var rating=0;
+    var endIn=h('input',{type:'date',value:today()});
+    var cm=h('input',{maxlength:'100',placeholder:'例：考え方が変わった'});
+    var sp=h('div',{'class':'starpick'});
+    starPicker(sp,0,function(v){rating=v;});
+    holder.append(h('div',{'class':'panel'},[
+      h('label',{text:'読み終わり'}),endIn,
+      h('label',{text:'評価'}),sp,
+      h('label',{text:'読後感想（一言）'}),cm,
+      h('div',{'class':'actions'},[
+        actionBtn('読了を記録','',function(){
+          if(b.start&&endIn.value&&endIn.value<b.start){alert('読み終わりは読み始め以降の日付にしてください');return;}
+          b.status='読了';b.end=endIn.value||today();b.rating=rating;b.comment=cm.value.trim();persist();
+        }),
+        actionBtn('閉じる','sub',function(){holder.replaceChildren();})
+      ])
+    ]));
+  }
+  function doneCard(b){
+    var card=h('div',{'class':'card'},cardBase(b));
+    if(b.rating>0)card.append(h('div',{'class':'stars',text:stars(b.rating)}));
+    if(b.comment)card.append(h('div',{'class':'comment',text:b.comment}));
+    card.append(h('div',{'class':'meta',text:(b.start||'-')+' 〜 '+(b.end||'-')}));
+    card.append(h('div',{'class':'actions'},[
+      actionBtn('編集','sub',function(){startEdit(b);}),
+      actionBtn('削除','danger',function(){removeBook(b);})
+    ]));
+    return card;
+  }
+  function todoCard(b){
+    var card=h('div',{'class':'card'},cardBase(b));
+    card.append(h('div',{'class':'actions'},[
+      actionBtn('読み始める','',function(){b.status='読書中';b.start=today();persist();}),
+      actionBtn('編集','sub',function(){startEdit(b);}),
+      actionBtn('削除','danger',function(){removeBook(b);})
+    ]));
+    return card;
+  }
+  function fill(list,items,maker,emptyText){
+    list.replaceChildren();
+    if(!items.length){list.append(h('p',{'class':'empty',text:emptyText}));return;}
+    items.forEach(function(b){list.append(maker(b));});
+  }
+  function stat(v,l){return h('div',{'class':'stat'},[h('b',{text:String(v)}),h('span',{text:l})]);}
+
+  function lastBackup(){try{return localStorage.getItem(BKEY)||'';}catch(e){return '';}}
+  function renderBackup(){
+    var last=lastBackup();
+    $('lastBackup').textContent=last?('最後のバックアップ：'+last+'（'+daysBetween(last,today())+'日前）'):'最後のバックアップ：まだありません';
+    var b=$('banner');
+    var msg='';
+    if(books.length>0){
+      if(!last)msg='まだバックアップ（CSV出力）をしていません。記録が消えた時に備えて、一度出力しておきましょう。';
+      else if(daysBetween(last,today())>=BACKUP_DAYS)msg='最後のバックアップから'+daysBetween(last,today())+'日経過しています。';
+    }
+    b.replaceChildren();
+    if(msg){b.append(h('div',{text:'⚠️ '+msg}),actionBtn('今すぐCSVを出力','',exportCsv));b.classList.remove('hidden');}
+    else b.classList.add('hidden');
+  }
+
+  function render(){
+    var reading=books.filter(function(b){return b.status==='読書中';});
+    var todo=books.filter(function(b){return b.status==='未読';});
+    var doneAll=books.filter(function(b){return b.status==='読了';});
+    var f=$('filter').value;
+    var done=doneAll.filter(function(b){return !f||b.category===f;})
+      .sort(function(a,b){return (b.end||'').localeCompare(a.end||'');});
+    var year=String(new Date().getFullYear());
+    var thisYear=doneAll.filter(function(b){return (b.end||'').indexOf(year)===0;}).length;
+    var rated=doneAll.filter(function(b){return +b.rating>0;});
+    var avg=rated.length?(rated.reduce(function(a,b){return a+(+b.rating);},0)/rated.length).toFixed(1):'-';
+    $('stats').replaceChildren(stat(reading.length,'読書中'),stat(thisYear,year+'年の読了'),stat(avg,'平均評価'));
+    $('readingCount').textContent='（'+reading.length+'冊）';
+    $('doneCount').textContent='（'+doneAll.length+'冊）';
+    $('todoCount').textContent='（'+todo.length+'冊）';
+    fill($('readingList'),reading,readingCard,'読書中の本はありません。下の「本を登録」から追加できます。');
+    fill($('doneList'),done,doneCard,'読了した本はまだありません。');
+    fill($('todoList'),todo,todoCard,'積読はありません。');
+    renderBackup();
+  }
+
+  // ---- form ----
+  var formPicker=starPicker($('formStars'),0,function(v){formRating=v;});
+  function currentStatus(){return document.querySelector('input[name=status]:checked').value;}
+  function syncForm(){
+    var s=currentStatus();
+    $('startWrap').classList.toggle('hidden',s==='未読');
+    $('endWrap').classList.toggle('hidden',s!=='読了');
+    $('doneWrap').classList.toggle('hidden',s!=='読了');
+  }
+  document.querySelectorAll('input[name=status]').forEach(function(r){r.addEventListener('change',syncForm);});
+  function setStatus(v){document.querySelector('input[name=status][value="'+v+'"]').checked=true;syncForm();}
+  function resetForm(){
+    $('form').reset();$('id').value='';formRating=0;formPicker.set(0);
+    $('start').value=today();setStatus('読書中');
+    $('formTitle').textContent='＋ 本を登録';$('submitBtn').textContent='登録する';
+    $('cancelEdit').classList.add('hidden');
+    $('notice').textContent='取得できない場合は手入力してください（通信が必要です）。';
+  }
+  function startEdit(b){
+    $('id').value=b.id;$('isbn').value=b.isbn||'';$('title').value=b.title||'';$('author').value=b.author||'';
+    $('category').value=b.category||'学び';$('start').value=b.start||'';$('end').value=b.end||'';
+    $('comment').value=b.comment||'';formRating=+b.rating||0;formPicker.set(formRating);
+    setStatus(b.status||'読書中');
+    $('formTitle').textContent='✏️ 記録を編集';$('submitBtn').textContent='更新する';
+    $('cancelEdit').classList.remove('hidden');
+    $('formSection').scrollIntoView({behavior:'smooth'});
+  }
+  $('cancelEdit').addEventListener('click',resetForm);
+
+  $('form').addEventListener('submit',function(e){
+    e.preventDefault();
+    var s=currentStatus(),title=$('title').value.trim();
+    if(!title){alert('書名を入力してください');return;}
+    var start=s==='未読'?'':($('start').value||today());
+    var end=s==='読了'?($('end').value||today()):'';
+    if(start&&end&&end<start){alert('読み終わりは読み始め以降の日付にしてください');return;}
+    var id=$('id').value;
+    var rec={id:id||newId(),
+      isbn:$('isbn').value.replace(/[-\s]/g,''),title:title,author:$('author').value.trim(),
+      category:$('category').value,status:s,start:start,end:end,
+      rating:s==='読了'?formRating:0,comment:s==='読了'?$('comment').value.trim():''};
+    var old=id?find(id):null;
+    if(old){Object.assign(old,rec);}else{books.unshift(rec);}
+    persist();resetForm();
+    window.scrollTo({top:0,behavior:'smooth'});
+  });
+
+  // ---- ISBN lookup ----
+  async function getJson(url){var r=await fetch(url);if(!r.ok)throw new Error('http');return r.json();}
+  $('lookup').addEventListener('click',async function(){
+    var isbn=$('isbn').value.replace(/[-\s]/g,'');
+    if(!/^(\d{10}|\d{13}|\d{9}X)$/i.test(isbn)){alert('ISBNを10桁または13桁で入力してください');return;}
+    $('notice').textContent='検索中…';
+    var t='',a='';
+    try{
+      var o=await getJson('https://api.openbd.jp/v1/get?isbn='+encodeURIComponent(isbn));
+      if(o&&o[0]&&o[0].summary){t=o[0].summary.title||'';a=o[0].summary.author||'';}
+    }catch(e){}
+    if(!t){
+      try{
+        var g=await getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:'+encodeURIComponent(isbn));
+        var v=g.items&&g.items[0]&&g.items[0].volumeInfo;
+        if(v){t=v.title||'';a=(v.authors||[]).join('、');}
+      }catch(e){}
+    }
+    if(t){$('title').value=t;$('author').value=a;$('notice').textContent='取得しました。内容を確認してください。';}
+    else{$('notice').textContent='取得できませんでした。書名・著者を手入力してください。';}
+  });
+
+  // ---- CSV export ----
+  var KEYS=['isbn','title','author','category','status','start','end','rating','comment'];
+  var HEADS=['ISBN','書名','著者','分類','状態','読み始め','読み終わり','評価','感想'];
+  function q(v){
+    v=String(v==null?'':v);
+    if(/^[=+\-@]/.test(v)&&isNaN(Number(v)))v="'"+v;   // 表計算ソフトでの式実行を防ぐ
+    return '"'+v.replace(/"/g,'""')+'"';
+  }
+  function exportCsv(){
+    if(!books.length&&!confirm('記録が0件です。空のCSVを出力しますか？'))return;
+    var lines=[HEADS.map(q).join(',')].concat(books.map(function(b){return KEYS.map(function(k){return q(b[k]);}).join(',');}));
+    var blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');a.href=url;a.download='読書記録_'+today()+'.csv';
+    document.body.append(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},1500);
+    try{localStorage.setItem(BKEY,today());}catch(e){}
+    renderBackup();
+  }
+  $('csv').addEventListener('click',exportCsv);
+
+  // ---- CSV import ----
+  function parseCSV(text){
+    if(text.charCodeAt(0)===0xFEFF)text=text.slice(1);
+    var rows=[],row=[],f='',inQ=false,i,c;
+    for(i=0;i<text.length;i++){
+      c=text[i];
+      if(inQ){
+        if(c==='"'){if(text[i+1]==='"'){f+='"';i++;}else inQ=false;}
+        else f+=c;
+      }else{
+        if(c==='"')inQ=true;
+        else if(c===','){row.push(f);f='';}
+        else if(c==='\r'){}
+        else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';}
+        else f+=c;
+      }
+    }
+    if(f!==''||row.length){row.push(f);rows.push(row);}
+    return rows.filter(function(r){return r.some(function(x){return x!=='';});});
+  }
+  var HMAP={'ISBN':'isbn','書名':'title','著者':'author','分類':'category','状態':'status','読書状況':'status','読み始め':'start','読み終わり':'end','評価':'rating','感想':'comment'};
+  function recFromRow(map,r){
+    var o={};
+    Object.keys(map).forEach(function(k){o[map[k]]=(r[k]||'').trim();});
+    Object.keys(o).forEach(function(k){if(/^'[=+\-@]/.test(o[k]))o[k]=o[k].slice(1);});
+    if(!o.title)return null;
+    var dre=/^\d{4}-\d{2}-\d{2}$/;
+    var start=dre.test(o.start||'')?o.start:'',end=dre.test(o.end||'')?o.end:'';
+    var status=STATUSES.indexOf(o.status)>=0?o.status:(end?'読了':(start?'読書中':'未読'));
+    var rating=parseInt(o.rating,10);if(!(rating>=0&&rating<=5))rating=0;
+    return {id:newId(),isbn:(o.isbn||'').replace(/[-\s]/g,''),title:o.title,author:o.author||'',
+      category:CATS.indexOf(o.category)>=0?o.category:'学び',status:status,start:start,end:end,
+      rating:rating,comment:o.comment||''};
+  }
+  function importCsvText(text){
+    var rows=parseCSV(text);
+    if(rows.length<2)return {error:'データ行が見つかりませんでした。'};
+    var map={};
+    rows[0].forEach(function(name,idx){var k=HMAP[name.trim().replace(/^\ufeff/,'')];if(k)map[idx]=k;});
+    var vals=Object.keys(map).map(function(k){return map[k];});
+    if(vals.indexOf('title')<0)return {error:'「書名」列が見つかりません。このアプリで出力したCSVを選んでください。'};
+    var recs=[];
+    rows.slice(1).forEach(function(r){var rec=recFromRow(map,r);if(rec)recs.push(rec);});
+    return {records:recs,skippedRows:rows.length-1-recs.length};
+  }
+  function dupKey(b){return [b.isbn||'',b.title,b.start||''].join('|');}
+  function mergeRecords(recs){
+    var seen={};books.forEach(function(b){seen[dupKey(b)]=true;});
+    var added=0,dup=0;
+    recs.forEach(function(r){
+      var k=dupKey(r);
+      if(seen[k]){dup++;return;}
+      seen[k]=true;books.push(r);added++;
+    });
+    return {added:added,dup:dup};
+  }
+  $('importBtn').addEventListener('click',function(){$('csvFile').click();});
+  $('csvFile').addEventListener('change',function(){
+    var file=this.files&&this.files[0];this.value='';
+    if(!file)return;
+    var reader=new FileReader();
+    reader.onerror=function(){alert('ファイルを読み込めませんでした。');};
+    reader.onload=function(){
+      var res=importCsvText(String(reader.result||''));
+      if(res.error){alert(res.error);return;}
+      if(!res.records.length){alert('取り込める記録がありませんでした。');return;}
+      if(!confirm(res.records.length+'件の記録を読み込みます。\n同じ記録（ISBN・書名・読み始めが同じ）は追加されません。よろしいですか？'))return;
+      var m=mergeRecords(res.records);
+      persist();
+      alert(m.added+'件を追加しました。'+(m.dup?'\n重複のため'+m.dup+'件はスキップしました。':'')+(res.skippedRows?'\n書名が空などで'+res.skippedRows+'行は読み込めませんでした。':''));
+    };
+    reader.readAsText(file,'utf-8');
+  });
+
+  // ---- 保存の保護（容量不足などによる自動削除を避ける要求） ----
+  async function checkPersist(){
+    var el=$('persistStatus');
+    if(!(navigator.storage&&navigator.storage.persist)){el.textContent='保存の保護：この環境では確認できません';return;}
+    try{
+      var p=await navigator.storage.persisted();
+      if(!p)p=await navigator.storage.persist();
+      el.textContent=p?'✅ 保存の保護：有効（容量不足などで自動削除されにくくなっています）':'⚠️ 保存の保護：未許可（ホーム画面に追加して使うと許可されやすくなります）';
+    }catch(e){el.textContent='保存の保護：確認できませんでした';}
+  }
+
+  // ---- PWA ----
+  var deferredPrompt=null;
+  window.addEventListener('beforeinstallprompt',function(e){
+    e.preventDefault();deferredPrompt=e;$('installBtn').classList.remove('hidden');
+  });
+  $('installBtn').addEventListener('click',async function(){
+    if(!deferredPrompt)return;
+    deferredPrompt.prompt();
+    try{await deferredPrompt.userChoice;}catch(e){}
+    deferredPrompt=null;$('installBtn').classList.add('hidden');
+    setTimeout(checkPersist,1500);
+  });
+  window.addEventListener('appinstalled',function(){setTimeout(checkPersist,1000);});
+  if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  }
+
+  $('filter').addEventListener('change',render);
+  window.__readingLogTest={parseCSV:parseCSV,importCsvText:importCsvText};
+  resetForm();render();checkPersist();
+})();
+</script>
+</body>
+</html>
