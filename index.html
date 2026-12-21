@@ -50,6 +50,19 @@
   .hidden{display:none}
   small{color:var(--mute);display:block;margin-top:6px}
   .status{font-size:.88rem;margin:8px 0 2px}
+    details>summary{font-size:1.1rem;font-weight:700;cursor:pointer;padding:3px 0;list-style-position:inside}
+    details>summary:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+    .analysisTop{display:flex;align-items:center;gap:10px;justify-content:space-between}
+    .analysisTop button{width:auto;margin:0}
+    .bars{display:grid;gap:7px;margin-top:12px}
+    .barrow{display:grid;grid-template-columns:42px 1fr 34px;align-items:center;gap:8px;font-size:.84rem}
+    .track{height:17px;background:#e8ecea;border-radius:5px;overflow:hidden}
+    .fillbar{height:100%;background:var(--g);border-radius:5px}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .metric{padding:12px;background:#eef6f2;border-radius:10px;text-align:center}
+    .metric strong{display:block;font-size:1.25rem;color:var(--g)}
+    #cameraView{width:100%;max-height:260px;background:#1b2421;border-radius:10px;margin-top:8px}
+    #scanStatus{font-size:.9rem;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -64,25 +77,37 @@
   </section>
 
   <section>
-    <h2>✅ 読了 <small style="display:inline" id="doneCount"></small></h2>
+    <details id="doneDetails"><summary>✅ 読了 <small style="display:inline" id="doneCount"></small></summary>
+    <label for="doneSearch">書名・著者・ISBNで検索</label>
+    <input id="doneSearch" type="search" placeholder="タイトルなどを入力" autocomplete="off">
     <select id="filter" aria-label="分類で絞り込み">
       <option value="">すべての分類</option>
       <option>学び</option><option>小説</option><option>雑誌</option>
     </select>
     <div id="doneList"></div>
+    </details>
   </section>
 
   <section>
-    <h2>📕 これから読む <small style="display:inline" id="todoCount"></small></h2>
-    <div id="todoList"></div>
+    <details id="todoDetails"><summary>📕 これから読む <small style="display:inline" id="todoCount"></small></summary>
+    <div id="todoList"></div></details>
   </section>
 
-  <section id="formSection">
+  <section><div class="analysisTop"><h2>📊 読書分析</h2><button type="button" id="analysisToggle" aria-expanded="false">分析を開く</button></div>
+<div id="analysisPanel" class="hidden"><label for="analysisYear">対象年</label><select id="analysisYear"></select><div id="analysisMetrics" class="grid2"></div>
+<h3>月別読了数</h3><div class="bars" id="monthlyBars"></div><h3>分類別読了数</h3><div class="bars" id="categoryBars"></div><h3>評価分布</h3><div class="bars" id="ratingBars"></div><small>読了日が未登録の本は集計対象外です。</small></div></section>
+<section id="formSection">
     <h2 id="formTitle">＋ 本を登録</h2>
     <form id="form" autocomplete="off">
       <input type="hidden" id="id">
       <label for="isbn">ISBN（10桁または13桁）</label>
       <input id="isbn" inputmode="numeric" placeholder="978…">
+      <button type="button" id="scanBtn" class="sub">📷 ISBNバーコードをカメラで読み取る</button>
+      <div id="scanner" class="hidden panel">
+        <video id="cameraView" autoplay playsinline muted></video>
+        <p id="scanStatus" role="status" aria-live="polite">カメラを準備しています…</p>
+        <button type="button" id="stopScan" class="sub">カメラを閉じる</button>
+      </div>
       <button type="button" id="lookup" class="sub">ISBNから書名・著者を取得</button>
       <small id="notice">取得できない場合は手入力してください（通信が必要です）。</small>
 
@@ -262,7 +287,8 @@
     var todo=books.filter(function(b){return b.status==='未読';});
     var doneAll=books.filter(function(b){return b.status==='読了';});
     var f=$('filter').value;
-    var done=doneAll.filter(function(b){return !f||b.category===f;})
+    var query=$('doneSearch').value.trim().toLocaleLowerCase();
+    var done=doneAll.filter(function(b){return (!f||b.category===f)&&(!query||[b.title,b.author,b.isbn].some(function(x){return String(x||'').toLocaleLowerCase().includes(query);}));})
       .sort(function(a,b){return (b.end||'').localeCompare(a.end||'');});
     var year=String(new Date().getFullYear());
     var thisYear=doneAll.filter(function(b){return (b.end||'').indexOf(year)===0;}).length;
@@ -275,9 +301,39 @@
     fill($('readingList'),reading,readingCard,'読書中の本はありません。下の「本を登録」から追加できます。');
     fill($('doneList'),done,doneCard,'読了した本はまだありません。');
     fill($('todoList'),todo,todoCard,'積読はありません。');
+    if(!$('analysisPanel').classList.contains('hidden'))renderAnalysis();
     renderBackup();
   }
 
+    // ---- analysis ----
+    function barRows(id,rows){
+    var el=$(id);el.replaceChildren();
+    var max=Math.max(1,...rows.map(function(r){return r[1];}));
+    rows.forEach(function(r){
+      var track=h('div',{'class':'track'},[h('div',{'class':'fillbar',style:'width:'+Math.round(r[1]/max*100)+'%'})]);
+      el.append(h('div',{'class':'barrow'},[h('span',{text:r[0]}),track,h('strong',{text:String(r[1])})]));
+    });
+    }
+    function renderAnalysis(){
+    var done=books.filter(function(b){return b.status==='読了';});
+    var years=[...new Set(done.map(function(b){return /^\\d{4}-\\d{2}-\\d{2}$/.test(b.end||'')?b.end.slice(0,4):null;}).filter(Boolean))].sort().reverse();
+    var current=String(new Date().getFullYear());if(!years.includes(current))years.unshift(current);
+    var sel=$('analysisYear'),old=sel.value||current;
+    sel.replaceChildren();years.forEach(function(y){sel.append(h('option',{value:y,text:y+'年'}));});
+    sel.value=years.includes(old)?old:current;
+    var y=sel.value,subset=done.filter(function(b){return (b.end||'').startsWith(y+'-');});
+    var rated=subset.filter(function(b){return +b.rating>0;});
+    var avg=rated.length?(rated.reduce(function(n,b){return n+(+b.rating);},0)/rated.length).toFixed(1):'-';
+    var durations=subset.filter(function(b){return b.start&&b.end&&daysBetween(b.start,b.end)>=0;}).map(function(b){return daysBetween(b.start,b.end)+1;});
+    var dur=durations.length?Math.round(durations.reduce(function(a,b){return a+b;},0)/durations.length)+'日':'-';
+    $('analysisMetrics').replaceChildren(h('div',{'class':'metric'},[h('strong',{text:String(subset.length)}),h('span',{text:'年間読了冊数'})]),h('div',{'class':'metric'},[h('strong',{text:(subset.length/12).toFixed(1)}),h('span',{text:'月平均冊数'})]),h('div',{'class':'metric'},[h('strong',{text:avg}),h('span',{text:'平均評価'})]),h('div',{'class':'metric'},[h('strong',{text:dur}),h('span',{text:'平均読書期間'})]));
+    barRows('monthlyBars',Array.from({length:12},function(_,i){var m=String(i+1).padStart(2,'0');return [(i+1)+'月',subset.filter(function(b){return (b.end||'').slice(5,7)===m;}).length];}));
+    barRows('categoryBars',CATS.map(function(c){return [c,subset.filter(function(b){return b.category===c;}).length];}));
+    barRows('ratingBars',[1,2,3,4,5].map(function(n){return [n+'★',subset.filter(function(b){return +b.rating===n;}).length];}));
+    }
+    $('analysisToggle').addEventListener('click',function(){var p=$('analysisPanel'),show=p.classList.contains('hidden');p.classList.toggle('hidden',!show);this.textContent=show?'分析を閉じる':'分析を開く';this.setAttribute('aria-expanded',String(show));if(show)renderAnalysis();});
+    $('analysisYear').addEventListener('change',renderAnalysis);
+    $('doneSearch').addEventListener('input',render);
   // ---- form ----
   var formPicker=starPicker($('formStars'),0,function(v){formRating=v;});
   function currentStatus(){return document.querySelector('input[name=status]:checked').value;}
@@ -325,6 +381,38 @@
     window.scrollTo({top:0,behavior:'smooth'});
   });
 
+    // ---- camera barcode scan ----
+    var scanStream=null,scanTimer=null,scanBusy=false;
+    function stopCamera(){
+    if(scanTimer){clearTimeout(scanTimer);scanTimer=null;}
+    if(scanStream){scanStream.getTracks().forEach(function(t){t.stop();});scanStream=null;}
+    $('cameraView').srcObject=null;$('scanner').classList.add('hidden');scanBusy=false;
+    }
+    $('stopScan').addEventListener('click',stopCamera);
+    $('scanBtn').addEventListener('click',async function(){
+    if(scanStream){stopCamera();return;}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){alert('このブラウザーではカメラを利用できません。ChromeでHTTPSの公開URLを開いてください。');return;}
+    if(!('BarcodeDetector' in window)){alert('このAndroidブラウザーはバーコード自動認識に対応していません。ISBNを手入力してください。');return;}
+    var detector;
+    try{detector=new BarcodeDetector({formats:['ean_13','ean_8']});}catch(e){alert('バーコード認識を開始できません。ISBNを手入力してください。');return;}
+    $('scanner').classList.remove('hidden');$('scanStatus').textContent='カメラへのアクセスを許可してください。';
+    try{
+      scanStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+      $('cameraView').srcObject=scanStream;await $('cameraView').play();
+    }catch(e){stopCamera();alert('カメラを起動できませんでした。Chromeのカメラ権限を確認してください。');return;}
+    $('scanStatus').textContent='本の裏表紙の978または979で始まるバーコードを枠内に映してください。';
+    async function detect(){
+      if(!scanStream||scanBusy)return;scanBusy=true;
+      try{
+        var codes=await detector.detect($('cameraView'));
+        var code=codes.map(function(x){return (x.rawValue||'').replace(/[^0-9]/g,'');}).find(function(x){return /^(978|979)\\d{10}$/.test(x);});
+        if(code){$('isbn').value=code;stopCamera();$('notice').textContent='ISBN '+code+' を読み取りました。書誌情報を取得します…';$('lookup').click();return;}
+      }catch(e){$('scanStatus').textContent='読み取り中です。明るい場所でバーコードを近づけてください。';}
+      scanBusy=false;scanTimer=setTimeout(detect,350);
+    }
+    detect();
+    });
+    document.addEventListener('visibilitychange',function(){if(document.hidden)stopCamera();});
   // ---- ISBN lookup ----
   async function getJson(url){var r=await fetch(url);if(!r.ok)throw new Error('http');return r.json();}
   $('lookup').addEventListener('click',async function(){
