@@ -55,7 +55,7 @@
     .analysisTop{display:flex;align-items:center;gap:10px;justify-content:space-between}
     .analysisTop button{width:auto;margin:0}
     .bars{display:grid;gap:7px;margin-top:12px}
-    .barrow{display:grid;grid-template-columns:42px 1fr 34px;align-items:center;gap:8px;font-size:.84rem}
+    .barrow{display:grid;grid-template-columns:116px 1fr 34px;align-items:center;gap:8px;font-size:.84rem}
     .track{height:17px;background:#e8ecea;border-radius:5px;overflow:hidden}
     .fillbar{height:100%;background:var(--g);border-radius:5px}
     .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -82,7 +82,7 @@
     <input id="doneSearch" type="search" placeholder="タイトルなどを入力" autocomplete="off">
     <select id="filter" aria-label="分類で絞り込み">
       <option value="">すべての分類</option>
-      <option>学び</option><option>小説</option><option>雑誌</option>
+      <option>フィクション</option><option>ノンフィクション</option><option>実用書</option><option>教養書</option><option>技術書</option><option>雑誌</option>
     </select>
     <div id="doneList"></div>
     </details>
@@ -103,6 +103,8 @@
       <label for="isbn">ISBN（10桁または13桁）</label>
       <input id="isbn" inputmode="numeric" placeholder="978…">
       <button type="button" id="scanBtn" class="sub">📷 ISBNバーコードをカメラで読み取る</button>
+        <button type="button" id="photoBtn" class="sub">📸 通常のカメラで撮影して読み取る</button>
+        <input type="file" id="barcodePhoto" accept="image/*" capture="environment" class="hidden">
       <div id="scanner" class="hidden panel">
         <video id="cameraView" autoplay playsinline muted></video>
         <p id="scanStatus" role="status" aria-live="polite">カメラを準備しています…</p>
@@ -117,7 +119,7 @@
       <input id="author">
 
       <label for="category">分類</label>
-      <select id="category"><option>学び</option><option>小説</option><option>雑誌</option></select>
+      <select id="category"><option>フィクション</option><option>ノンフィクション</option><option>実用書</option><option>教養書</option><option>技術書</option><option>雑誌</option></select>
 
       <label>状態</label>
       <div class="seg" id="statusSeg">
@@ -161,10 +163,17 @@
   var KEY='my-reading-log-v1';
   var BKEY='my-reading-log-last-backup';
   var BACKUP_DAYS=30;
-  var CATS=['学び','小説','雑誌'];
+  var CATS=["フィクション", "ノンフィクション", "実用書", "教養書", "技術書", "雑誌"];
+  function normalizeCategory(c){
+    if(CATS.indexOf(c)>=0)return c;
+    if(c==='小説'||c==='フィクション小説')return 'フィクション';
+    if(c==='ドキュメンタリ学び')return 'ノンフィクション';
+    if(c==='学び')return '教養書';
+    return '教養書';
+  }
   var STATUSES=['未読','読書中','読了'];
   var books=[];
-  try{var raw=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(raw))books=raw;}catch(e){}
+  try{var raw=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(raw))books=raw.map(function(b){b.category=normalizeCategory(b.category);return b;});}catch(e){}
   var $=function(id){return document.getElementById(id);};
   var today=function(){var d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10);};
   var formRating=0;
@@ -354,7 +363,7 @@
   }
   function startEdit(b){
     $('id').value=b.id;$('isbn').value=b.isbn||'';$('title').value=b.title||'';$('author').value=b.author||'';
-    $('category').value=b.category||'学び';$('start').value=b.start||'';$('end').value=b.end||'';
+    $('category').value=normalizeCategory(b.category);$('start').value=b.start||'';$('end').value=b.end||'';
     $('comment').value=b.comment||'';formRating=+b.rating||0;formPicker.set(formRating);
     setStatus(b.status||'読書中');
     $('formTitle').textContent='✏️ 記録を編集';$('submitBtn').textContent='更新する';
@@ -382,37 +391,81 @@
   });
 
     // ---- camera barcode scan ----
-    var scanStream=null,scanTimer=null,scanBusy=false;
-    function stopCamera(){
+  var scanStream=null,scanTimer=null,scanBusy=false,scanSession=0;
+  function stopCamera(){
+    scanSession++;
     if(scanTimer){clearTimeout(scanTimer);scanTimer=null;}
     if(scanStream){scanStream.getTracks().forEach(function(t){t.stop();});scanStream=null;}
     $('cameraView').srcObject=null;$('scanner').classList.add('hidden');scanBusy=false;
+  }
+  function extractISBN(codes){
+    return (codes||[]).map(function(x){return String(x.rawValue||'').replace(/[^0-9]/g,'');})
+      .find(function(x){if(!/^(978|979)\d{10}$/.test(x))return false;var sum=0;for(var i=0;i<12;i++)sum+=Number(x[i])*(i%2?3:1);return (10-sum%10)%10===Number(x[12]);})||'';
+  }
+  function scanned(code){
+    $('isbn').value=code;stopCamera();
+    $('notice').textContent='ISBN '+code+' を読み取りました。書誌情報を取得します…';
+    $('lookup').click();
+  }
+  async function makeDetector(){
+    if(!('BarcodeDetector' in window))throw new Error('このブラウザーはバーコード認識に対応していません。');
+    var formats=['ean_13'];
+    if(BarcodeDetector.getSupportedFormats){
+      var supported=await BarcodeDetector.getSupportedFormats();
+      if(!supported.includes('ean_13'))throw new Error('EAN-13形式に対応していません。');
     }
-    $('stopScan').addEventListener('click',stopCamera);
-    $('scanBtn').addEventListener('click',async function(){
+    return new BarcodeDetector({formats:formats});
+  }
+  $('stopScan').addEventListener('click',stopCamera);
+  $('scanBtn').addEventListener('click',async function(){
     if(scanStream){stopCamera();return;}
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){alert('このブラウザーではカメラを利用できません。ChromeでHTTPSの公開URLを開いてください。');return;}
-    if(!('BarcodeDetector' in window)){alert('このAndroidブラウザーはバーコード自動認識に対応していません。ISBNを手入力してください。');return;}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){alert('カメラを起動できません。HTTPSで開くか、写真撮影をお試しください。');return;}
     var detector;
-    try{detector=new BarcodeDetector({formats:['ean_13','ean_8']});}catch(e){alert('バーコード認識を開始できません。ISBNを手入力してください。');return;}
-    $('scanner').classList.remove('hidden');$('scanStatus').textContent='カメラへのアクセスを許可してください。';
+    try{detector=await makeDetector();}catch(e){alert(e.message+' 写真撮影か手入力をお試しください。');return;}
+    var session=++scanSession;
+    $('scanner').classList.remove('hidden');$('scanStatus').textContent='カメラを起動しています…';
     try{
-      scanStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
-      $('cameraView').srcObject=scanStream;await $('cameraView').play();
-    }catch(e){stopCamera();alert('カメラを起動できませんでした。Chromeのカメラ権限を確認してください。');return;}
-    $('scanStatus').textContent='本の裏表紙の978または979で始まるバーコードを枠内に映してください。';
-    async function detect(){
-      if(!scanStream||scanBusy)return;scanBusy=true;
+      var stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+      if(session!==scanSession){stream.getTracks().forEach(function(t){t.stop();});return;}
+      scanStream=stream;
+      var track=stream.getVideoTracks()[0];
       try{
-        var codes=await detector.detect($('cameraView'));
-        var code=codes.map(function(x){return (x.rawValue||'').replace(/[^0-9]/g,'');}).find(function(x){return /^(978|979)\\d{10}$/.test(x);});
-        if(code){$('isbn').value=code;stopCamera();$('notice').textContent='ISBN '+code+' を読み取りました。書誌情報を取得します…';$('lookup').click();return;}
-      }catch(e){$('scanStatus').textContent='読み取り中です。明るい場所でバーコードを近づけてください。';}
-      scanBusy=false;scanTimer=setTimeout(detect,350);
+        var caps=track.getCapabilities?track.getCapabilities():{};
+        if(caps.focusMode&&caps.focusMode.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]});
+      }catch(e){}
+      $('cameraView').srcObject=stream;await $('cameraView').play();
+    }catch(e){stopCamera();alert('カメラを起動できません。権限を確認するか、写真撮影をお試しください。');return;}
+    $('scanStatus').textContent='裏表紙の978/979で始まるバーコードを明るい場所で映し、ピントが合うまでゆっくり動かしてください。';
+    async function detect(){
+      if(session!==scanSession||!scanStream||scanBusy)return;
+      scanBusy=true;
+      try{
+        if($('cameraView').readyState>=2){
+          var code=extractISBN(await detector.detect($('cameraView')));
+          if(session!==scanSession)return;
+          if(code){scanned(code);return;}
+        }
+      }catch(e){$('scanStatus').textContent='認識を続けています。難しい場合は「通常のカメラで撮影」をお試しください。';}
+      scanBusy=false;
+      if(session===scanSession)scanTimer=setTimeout(detect,250);
     }
     detect();
-    });
-    document.addEventListener('visibilitychange',function(){if(document.hidden)stopCamera();});
+  });
+  $('photoBtn').addEventListener('click',function(){$('barcodePhoto').click();});
+  $('barcodePhoto').addEventListener('change',async function(){
+    var file=this.files&&this.files[0];this.value='';if(!file)return;
+    $('notice').textContent='写真のバーコードを解析中…';
+    var bitmap=null;
+    try{
+      var detector=await makeDetector();
+      bitmap=await createImageBitmap(file);
+      var code=extractISBN(await detector.detect(bitmap));
+      if(code)scanned(code);
+      else $('notice').textContent='写真からISBNを検出できませんでした。バーコード全体を大きく、鮮明に撮影してください。';
+    }catch(e){$('notice').textContent='写真を解析できませんでした（'+e.message+'）。ISBNを手入力してください。';}
+    finally{if(bitmap&&bitmap.close)bitmap.close();}
+  });
+  document.addEventListener('visibilitychange',function(){if(document.hidden)stopCamera();});
   // ---- ISBN lookup ----
   async function getJson(url){var r=await fetch(url);if(!r.ok)throw new Error('http');return r.json();}
   $('lookup').addEventListener('click',async function(){
@@ -487,7 +540,7 @@
     var status=STATUSES.indexOf(o.status)>=0?o.status:(end?'読了':(start?'読書中':'未読'));
     var rating=parseInt(o.rating,10);if(!(rating>=0&&rating<=5))rating=0;
     return {id:newId(),isbn:(o.isbn||'').replace(/[-\s]/g,''),title:o.title,author:o.author||'',
-      category:CATS.indexOf(o.category)>=0?o.category:'学び',status:status,start:start,end:end,
+      category:normalizeCategory(o.category),status:status,start:start,end:end,
       rating:rating,comment:o.comment||''};
   }
   function importCsvText(text){
